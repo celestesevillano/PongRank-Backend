@@ -1,5 +1,6 @@
 package org.example.pongrankbackend.TrainingSession.service;
 
+import org.example.pongrankbackend.TrainingSession.dto.CoachInsightsResponseDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionCreateDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionResponseDTO;
 import org.springframework.data.domain.Page;
@@ -18,4 +19,6 @@ public interface TrainingSessionService {
     Page<TrainingSessionResponseDTO> getHistoryByPlayer(Long playerId, Pageable pageable);
 
     TrainingSessionResponseDTO getBestSessionByPlayer(Long playerId);
+
+    CoachInsightsResponseDTO getInsights(Long playerId);
 }
