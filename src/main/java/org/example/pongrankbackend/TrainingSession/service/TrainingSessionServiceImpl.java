@@ -5,6 +5,7 @@ import org.example.pongrankbackend.Player.Player;
 import org.example.pongrankbackend.Player.repository.PlayerRepository;
 import org.example.pongrankbackend.security.PlayerAccessGuard;
 import org.example.pongrankbackend.TrainingSession.TrainingSession;
+import org.example.pongrankbackend.TrainingSession.dto.CoachInsightsResponseDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionCreateDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionResponseDTO;
 import org.example.pongrankbackend.TrainingSession.repository.TrainingSessionRepository;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -27,17 +29,26 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
     private final MembershipService membershipService;
     private final ModelMapper modelMapper;
     private final PlayerAccessGuard playerAccessGuard;
+    private final CoachInsightsCache coachInsightsCache;
+    private final CoachInsightsRuleEngine coachInsightsRuleEngine;
+    private final AnthropicCoachInsightsClient anthropicCoachInsightsClient;
 
     public TrainingSessionServiceImpl(TrainingSessionRepository trainingSessionRepository,
                                        PlayerRepository playerRepository,
                                        MembershipService membershipService,
                                        ModelMapper modelMapper,
-                                       PlayerAccessGuard playerAccessGuard) {
+                                       PlayerAccessGuard playerAccessGuard,
+                                       CoachInsightsCache coachInsightsCache,
+                                       CoachInsightsRuleEngine coachInsightsRuleEngine,
+                                       AnthropicCoachInsightsClient anthropicCoachInsightsClient) {
         this.trainingSessionRepository = trainingSessionRepository;
         this.playerRepository = playerRepository;
         this.membershipService = membershipService;
         this.modelMapper = modelMapper;
         this.playerAccessGuard = playerAccessGuard;
+        this.coachInsightsCache = coachInsightsCache;
+        this.coachInsightsRuleEngine = coachInsightsRuleEngine;
+        this.anthropicCoachInsightsClient = anthropicCoachInsightsClient;
     }
 
     @Override
@@ -112,5 +123,35 @@ public class TrainingSessionServiceImpl implements TrainingSessionService {
         TrainingSessionResponseDTO response = modelMapper.map(bestSession, TrainingSessionResponseDTO.class);
         response.setNewPersonalBest(true);
         return response;
+    }
+
+    @Override
+    public CoachInsightsResponseDTO getInsights(Long playerId) {
+        playerAccessGuard.requireSelfOrAdmin(playerId, "Solo puedes consultar los consejos de tu propio coach");
+        if (!membershipService.hasCoachAccess(playerId)) {
+            throw new PlanRestrictionException("Solo los jugadores con plan PRO o ENTERPRISE pueden usar el Coach");
+        }
+
+        List<TrainingSession> sessions = trainingSessionRepository.findByPlayerIdOrderByCreatedAtDesc(playerId);
+        if (sessions.isEmpty()) {
+            throw new ResourceNotFoundException("No se encontraron sesiones de entrenamiento para el jugador con ID: " + playerId);
+        }
+
+        List<TrainingSession> recent = sessions.size() > 10 ? sessions.subList(0, 10) : sessions;
+        Long latestSessionId = recent.get(0).getId();
+
+        Optional<CoachInsightsResponseDTO> cached = coachInsightsCache.get(playerId, latestSessionId);
+        if (cached.isPresent()) {
+            CoachInsightsResponseDTO dto = cached.get();
+            dto.setLastSessionAt(recent.get(0).getCreatedAt());
+            return dto;
+        }
+
+        CoachInsightsResponseDTO insights = anthropicCoachInsightsClient.generate(recent)
+                .orElseGet(() -> coachInsightsRuleEngine.generate(recent));
+        insights.setLastSessionAt(recent.get(0).getCreatedAt());
+
+        coachInsightsCache.put(playerId, latestSessionId, insights);
+        return insights;
     }
 }

@@ -1,6 +1,7 @@
 package org.example.pongrankbackend.TrainingSession.controller;
 
 import jakarta.validation.Valid;
+import org.example.pongrankbackend.TrainingSession.dto.CoachInsightsResponseDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionCreateDTO;
 import org.example.pongrankbackend.TrainingSession.dto.TrainingSessionResponseDTO;
 import org.example.pongrankbackend.TrainingSession.service.TrainingSessionService;
@@ -53,6 +54,18 @@ public class TrainingSessionController {
     public ResponseEntity<TrainingSessionResponseDTO> getBestSession(
             @PathVariable Long playerId) {
         TrainingSessionResponseDTO response = trainingSessionService.getBestSessionByPlayer(playerId);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Consejos del coach (resumen + 3 tips + foco) generados a partir de las últimas sesiones
+     * de postura del jugador. Usa IA (Anthropic) cuando está disponible y cae a reglas si falla,
+     * tarda demasiado o no hay API key configurada; ver generatedBy en la respuesta.
+     */
+    @GetMapping("/players/{playerId}/insights")
+    public ResponseEntity<CoachInsightsResponseDTO> getInsights(
+            @PathVariable Long playerId) {
+        CoachInsightsResponseDTO response = trainingSessionService.getInsights(playerId);
         return ResponseEntity.ok(response);
     }
 }
